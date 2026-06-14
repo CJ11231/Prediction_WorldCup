@@ -229,8 +229,8 @@ def generate_groups_image(groups_data: dict) -> plt.Figure:
     )
     fig.text(
         0.5, 0.952,
-        "LightGBM Poisson model  ·  Live momentum EWMA updated after each matchday  ·  "
-        "Elo ratings through June 10 2026",
+        "Ensemble blend: 30% LightGBM Poisson + 70% Elo-formula (α=0.70, CV-validated)  ·  "
+        "Live momentum EWMA  ·  Elo ratings through June 10 2026",
         ha="center", va="top", fontsize=8.5, color=C_TEXT_DIM,
         transform=fig.transFigure,
     )
@@ -396,7 +396,7 @@ def draw_bracket(bracket: dict) -> plt.Figure:
     )
     ax.text(
         FIG_W / 2, 32.3,
-        "LightGBM Poisson model · Elo ratings through June 10 2026 · Live momentum EWMA",
+        "Ensemble blend: 30% LightGBM Poisson + 70% Elo-formula (α=0.70)  ·  Elo ratings through June 10 2026  ·  Live momentum EWMA",
         ha="center", va="center", fontsize=8, color=C_TEXT_DIM, zorder=5,
     )
 

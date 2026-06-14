@@ -59,6 +59,7 @@ from feature_engineering import (  # noqa: E402
     ELO_TIER2_THRESHOLD,
     AVAILABILITY_RATE_2026,
 )
+from train import poisson_3way  # noqa: E402
 
 TEAMS_FORM_CSV  = ROOT / "International Football Match_Features" / "teams_form.csv"
 SQUAD_2026_CSV  = ROOT / "data" / "squad_player_features_2026.csv"
@@ -114,6 +115,11 @@ FEATURE_COLS = [
 DEFAULT_ELO      = 1500.0
 SIM_DATE         = pd.Timestamp("2026-06-15")   # representative group-stage date
 VELOCITY_CUTOFF  = SIM_DATE - pd.Timedelta(days=730)   # ~24 months prior
+
+# Ensemble blend weight — CV-validated via src/blend_ensemble.py (α sweep).
+# p_final = (1 − BLEND_ALPHA) * p_lgbm + BLEND_ALPHA * p_elo
+# α=0.70 minimises CV Brier while protecting against single-tournament outliers.
+BLEND_ALPHA = 0.70
 
 # Matchday schedule within each group (4-team round-robin).
 # Each tuple gives (team_index_a, team_index_b) from the group's member list.
@@ -658,7 +664,63 @@ def build_fixtures(
 
 
 # ---------------------------------------------------------------------------
+# Ensemble probability helpers
+# ---------------------------------------------------------------------------
+
+def elo_3way(elo_a: float, elo_b: float) -> tuple[float, float, float]:
+    """
+    Standard Elo 3-way probability model (same formula used in verify_calibration.py
+    and blend_ensemble.py for train/serve parity).
+    Uses compressed Elo values — consistent with the training feature representation.
+    """
+    e_a    = 1.0 / (1.0 + 10.0 ** ((elo_b - elo_a) / 400.0))
+    p_draw = 0.30 * 2.0 * min(e_a, 1.0 - e_a)
+    p_win  = e_a  * (1.0 - p_draw)
+    p_loss = (1.0 - e_a) * (1.0 - p_draw)
+    total  = p_win + p_draw + p_loss
+    return p_win / total, p_draw / total, p_loss / total
+
+
+def _score_from_blend(
+    lambda_a: float,
+    lambda_b: float,
+    p_win:    float,
+    p_draw:   float,
+    p_loss:   float,
+) -> tuple[int, int]:
+    """
+    Convert ensemble outcome probabilities + LightGBM Poisson lambdas into an
+    integer scoreline.
+
+    The blend probabilities decide WHO wins (or draws); the Poisson lambdas
+    determine the goal magnitude so scorelines remain calibrated to historical
+    scoring rates.
+
+      p_draw is dominant  → 0–0 (low-scoring game) or 1–1 (high-scoring game)
+      p_win  is dominant  → team_a wins; enforce goals_a > goals_b
+      p_loss is dominant  → team_b wins; enforce goals_b > goals_a
+    """
+    outcome  = int(np.argmax([p_win, p_draw, p_loss]))   # 0=win, 1=draw, 2=loss
+    goals_a  = max(0, round(lambda_a))
+    goals_b  = max(0, round(lambda_b))
+
+    if outcome == 1:   # draw
+        avg_lambda = (lambda_a + lambda_b) / 2.0
+        g = 1 if avg_lambda >= 1.0 else 0
+        return g, g
+    elif outcome == 0:   # team_a wins
+        if goals_a <= goals_b:
+            goals_b = max(0, goals_a - 1)
+        return goals_a, goals_b
+    else:   # team_b wins
+        if goals_b <= goals_a:
+            goals_a = max(0, goals_b - 1)
+        return goals_a, goals_b
+
+
+# ---------------------------------------------------------------------------
 # Scoreline helper — deterministic expected-value with margin buffer
+# (retained for reference; main pipeline now uses _score_from_blend)
 # ---------------------------------------------------------------------------
 
 def _score_from_lambdas(lambda_a: float, lambda_b: float) -> tuple[int, int]:
@@ -829,12 +891,24 @@ def simulate_group_stage_live(
 
         md_df = pd.DataFrame(md_rows)
         X     = md_df[FEATURE_COLS]
-        # Deterministic buffer logic: use model-predicted lambdas with a
-        # ±0.25 margin to decide winner/draw, then enforce the scoreline.
         lambda_a = np.clip(model_a.predict(X), 0.05, None)
         lambda_b = np.clip(model_b.predict(X), 0.05, None)
-        scores = [_score_from_lambdas(float(la), float(lb))
-                  for la, lb in zip(lambda_a, lambda_b)]
+
+        # Ensemble blend: p_final = 0.30 * p_lgbm + 0.70 * p_elo
+        lgbm_probs = np.array([
+            poisson_3way(float(la), float(lb))
+            for la, lb in zip(lambda_a, lambda_b)
+        ])
+        elo_probs = np.array([
+            elo_3way(float(row["team_a_elo"]), float(row["team_b_elo"]))
+            for _, row in md_df.iterrows()
+        ])
+        blend_probs = (1.0 - BLEND_ALPHA) * lgbm_probs + BLEND_ALPHA * elo_probs
+
+        scores = [
+            _score_from_blend(float(la), float(lb), float(p[0]), float(p[1]), float(p[2]))
+            for la, lb, p in zip(lambda_a, lambda_b, blend_probs)
+        ]
         # Explicit int() cast keeps the column dtype as int64 and prevents any
         # numpy scalar or float leaking through to standings aggregation or JSON.
         md_df["pred_a"] = [int(s[0]) for s in scores]
@@ -856,17 +930,29 @@ def simulate_group_stage_live(
 # ---------------------------------------------------------------------------
 
 def predict_scores(fixtures: pd.DataFrame) -> pd.DataFrame:
-    """Load models and append pred_a / pred_b integer predictions."""
+    """Load models and append pred_a / pred_b via the ensemble blend."""
     model_a = joblib.load(MODELS_DIR / "lgbm_team_a.pkl")
     model_b = joblib.load(MODELS_DIR / "lgbm_team_b.pkl")
 
-    X = fixtures[FEATURE_COLS]
+    X        = fixtures[FEATURE_COLS]
     lambda_a = np.clip(model_a.predict(X), 0.05, None)
     lambda_b = np.clip(model_b.predict(X), 0.05, None)
 
+    lgbm_probs = np.array([
+        poisson_3way(float(la), float(lb))
+        for la, lb in zip(lambda_a, lambda_b)
+    ])
+    elo_probs = np.array([
+        elo_3way(float(row["team_a_elo"]), float(row["team_b_elo"]))
+        for _, row in fixtures.iterrows()
+    ])
+    blend_probs = (1.0 - BLEND_ALPHA) * lgbm_probs + BLEND_ALPHA * elo_probs
+
     fixtures = fixtures.copy()
-    scores = [_score_from_lambdas(float(la), float(lb))
-              for la, lb in zip(lambda_a, lambda_b)]
+    scores = [
+        _score_from_blend(float(la), float(lb), float(p[0]), float(p[1]), float(p[2]))
+        for la, lb, p in zip(lambda_a, lambda_b, blend_probs)
+    ]
     fixtures["pred_a"] = [s[0] for s in scores]
     fixtures["pred_b"] = [s[1] for s in scores]
     return fixtures
@@ -1119,7 +1205,7 @@ def generate_markdown(
     lines += [
         "# 2026 FIFA World Cup — Group Stage Simulation",
         "",
-        "> **Model:** LightGBM Poisson regressors trained on WC 1930–2014  ",
+        "> **Model:** Ensemble blend — 30% LightGBM Poisson + 70% Elo-formula (α=0.70, CV-validated)  ",
         "> **Elo ratings:** Recomputed through June 10 2026 (all pre-tournament results)  ",
         "> **Form features:** 5-match rolling averages (latest available per team)  ",
         "> **Squad quality:** Not available for 2026 → NaN (model handles gracefully)  ",

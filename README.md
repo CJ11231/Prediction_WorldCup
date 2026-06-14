@@ -1,153 +1,143 @@
 # 2026 FIFA World Cup Prediction System
 
-Every four years I end up watching too much football and convincing myself I can predict the results better than a gut feeling. This time I actually built something to try. This project runs a full end-to-end machine learning pipeline — from raw historical match data all the way to a predicted bracket for the 2026 World Cup.
-
-The short version: **Brazil wins it**, beating France in the final, with Portugal taking third.
+A machine-learning pipeline that predicts exact scorelines for every 2026 FIFA World Cup match — from the opening group-stage fixtures all the way to the Final.
 
 ---
 
-## What it does
+## Architecture Overview
 
-The pipeline has five main stages:
-
-1. **Feature engineering** — Builds sequential Elo ratings across 49,000+ international matches dating back to 1872, then layers in rolling form features, 2020+ quality-weighted EWMA form, squad age profiles, and 24-month Elo velocity (momentum).
-
-2. **Model training** — Trains two independent LightGBM Poisson regressors (one predicting goals for team A, one for team B) on World Cup group-stage data from 1930–2022. Walk-forward cross-validation across 7 World Cup years keeps it honest.
-
-3. **Group stage simulation** — Simulates all 72 group matches matchday-by-matchday. After each round of 24 games, every team's form state is updated so Matchday 2 and 3 predictions actually reflect what happened in Matchday 1. Group standings, GD tiebreakers, and the best-8-third-place rankings are all handled.
-
-4. **Knockout simulation** — Takes the Round of 32 bracket (built using FIFA's actual pairing rules) and simulates through to the Final. Draws in knockout rounds are resolved via Elo-weighted penalty shootout probability.
-
-5. **Visualisation** — Renders a group standings dashboard and a full bracket diagram.
+```
+International results (1872–2026)      WC database (1930–2018) + WC 2022 from results.csv
+            │                                          │
+            ▼                                          ▼
+  Sequential Elo Computation      Squad/Form + Modern Form Feature Engineering
+  (49,405 matches, K=40/20)       • Squad size, FIFA ratings, rolling form
+            │                     • 2020+ Quality-weighted EWMA
+            │                       – Scores & clean sheets vs Elo 1800+ teams
+            │                         weighted up to 2x for quality opposition
+            └──────────────────┬───────────────────────┘
+                               ▼
+                  processed_training_data.csv
+                   (718 group-stage rows, 20 tournaments)
+                               │
+                               ▼
+            LightGBM Poisson Regressor × 2
+              model_a → team_a_score
+              model_b → team_b_score
+              (walk-forward CV, WC 1930–2014 train)
+              Modern form feature in top-10 importances
+                               │
+                               ▼
+          2026 Group Stage Simulation (72 matches)
+          Live momentum: EWMA form updated after each matchday
+          → Group standings + 3rd-place ranking
+          → Round of 32 bracket (FIFA pairing rules)
+                               │
+                               ▼
+          Knockout Stage Simulation (R32 → Final)
+          Live momentum: EWMA compounded after every knockout win
+          Draw resolution via Elo-weighted penalty shootout
+                               │
+                               ▼
+      Group Dashboard (4×3 grid) + Tournament Bracket Visualization
+```
 
 ---
 
-## Results
+## Pipeline Scripts
 
-| | |
-|---|---|
-| 🏆 Champion | **Brazil** |
+| Script | Purpose |
+|--------|---------|
+| `src/feature_engineering.py` | Builds sequential Elo history + squad/form features → `processed_training_data.csv` |
+| `src/train.py` | Trains two LightGBM Poisson regressors with walk-forward CV |
+| `src/simulate_2026_world_cup.py` | Simulates all 72 group-stage matches with live momentum; outputs standings + R32 bracket |
+| `src/simulate_knockout_stage.py` | Simulates R32 → Final using trained models + live form compounding + Elo draw resolution |
+| `src/generate_visuals.py` | Renders group standings dashboard, bracket tree diagram, and this README |
+
+---
+
+## Modelling Approach
+
+### Sequential Elo Ratings
+- Computed over **49,405 international results** from 1872 to June 10, 2026
+- Variable K-factor: K=40 (first 30 matches), K=20 (established teams)
+- Tournament weight multipliers: World Cup ×1.5 · WC Qualifier ×1.25 · Major Cup ×1.0 · Friendly ×0.5
+- Goal-difference multiplier (GD=1→1.0, GD=2→1.5, GD=3→1.75, GD≥4→1.75+(GD−3)/8)
+- Shootout bonus: 10% of effective K applied to the penalties winner
+
+### Modern Form Features (2020+ Quality-Weighted EWMA)
+- Only matches from **January 1, 2020 onwards** contribute to these features
+- **Quality weight** = `clamp(opponent_Elo / 1600, 0.5, 2.0)` — beating a 1900-Elo side is worth twice as much as beating a 1200-Elo side
+- Three features per team: EWMA goals scored (quality-adjusted), EWMA goals conceded (raw), EWMA clean-sheet rate (quality-adjusted)
+- EWMA span = 10 matches (half-life ≈ 7 matches)
+- WC 2022 group stage added to training data so the model learns from these features
+
+### Live Tournament Momentum
+- Group stage simulated **matchday-by-matchday** (3 rounds of 24 games each)
+- After each matchday, every team's quality-weighted EWMA is updated from the predicted results
+- Knockout stage continues compounding: each win updates the team's EWMA before their next match
+- Alpha ≈ 0.182 per match — a dominant 3-match run visibly shifts subsequent predictions
+
+### LightGBM Poisson Regressors
+- `objective='poisson'` — directly models goal counts; predictions always positive
+- Two independent models: one for team A goals, one for team B goals
+- Regularised: `max_depth=3`, `num_leaves=7`, `min_child_samples=15`, `learning_rate=0.03`
+- Train / test split: WC 1930–2022 (train, 19 tournaments) · WC 2018 (holdout)
+- Walk-forward cross-validation across 7 World Cup years (1990–2014)
+
+### Knockout Draw Resolution
+When the Poisson models predict a draw in a knockout match:
+- Elo-based win probability: `P(A wins) = 1 / (1 + 10^((Elo_B − Elo_A) / 400))`
+- A single Bernoulli sample determines the penalty-shootout winner
+- Displayed as `X–X (pens)` in the bracket
+
+---
+
+## 2026 Predicted Results
+
+| Position | Team |
+|----------|------|
+| 🏆 Champion | **Spain** |
 | 🥈 Runner-Up | **France** |
-| 🥉 Third Place | **Portugal** |
-
-### Group Stage Dashboard
-
-![Group Stage Results](visuals/world_cup_2026_groups.png)
-
-### Full Bracket
-
-![Tournament Bracket](visuals/world_cup_2026_bracket.png)
+| 🥉 Third Place | **Colombia** |
 
 ---
 
-## How to run it
+## Group Stage Dashboard
 
-You'll need Python 3.10+ and the dependencies below. Clone the repo and run the scripts in order — each one feeds into the next.
-
-```bash
-pip install lightgbm scikit-learn pandas numpy joblib matplotlib
-```
-
-```bash
-# 1. Build features and training data
-python src/feature_engineering.py
-
-# 2. Train the models
-python src/train.py
-
-# 3. Simulate the group stage (writes group_stage_results.json + Markdown report)
-python src/simulate_2026_world_cup.py
-
-# 4. Simulate the knockout stage (writes bracket_results.json)
-python src/simulate_knockout_stage.py
-
-# 5. Generate the visuals
-python src/generate_visuals.py
-```
-
-The group stage report lands at `reports/wc2026_group_stage.md`. The two PNGs go into `visuals/`.
+![2026 World Cup Group Stage](visuals/world_cup_2026_groups.png)
 
 ---
 
-## Project structure
+## Bracket Visualization
+
+![2026 World Cup Bracket](visuals/world_cup_2026_bracket.png)
+
+---
+
+## Key Files
 
 ```
 World_Cup_Project/
-│
 ├── src/
-│   ├── feature_engineering.py        # Elo + form + squad features
-│   ├── train.py                      # LightGBM Poisson training + CV
-│   ├── simulate_2026_world_cup.py    # Group stage simulation (live momentum)
-│   ├── simulate_knockout_stage.py    # Knockout bracket simulation
-│   └── generate_visuals.py          # PNG dashboard + bracket diagram
-│
+│   ├── feature_engineering.py
+│   ├── train.py
+│   ├── simulate_2026_world_cup.py
+│   ├── simulate_knockout_stage.py
+│   └── generate_visuals.py
 ├── models/
-│   ├── lgbm_team_a.pkl               # Trained model (team A goals)
-│   └── lgbm_team_b.pkl               # Trained model (team B goals)
-│
-├── data/
-│   └── squad_player_features_2026.csv   # 2026 squad profiles per team
-│
-├── International_football results/
-│   ├── results.csv                   # 49,000+ international results (1872–2026)
-│   ├── shootouts.csv
-│   ├── goalscorers.csv
-│   └── former_names.csv
-│
-├── International Football Match_Features/
-│   ├── teams_form.csv
-│   ├── teams_match_features.csv
-│   └── player_aggregates.csv
-│
-├── Comprehensive Database on the World Cup/
-│   └── (full historical WC match/player/squad data)
-│
-├── visuals/
-│   ├── world_cup_2026_groups.png
-│   ├── world_cup_2026_bracket.png
-│   ├── group_stage_results.json
-│   └── bracket_results.json
-│
+│   ├── lgbm_team_a.pkl
+│   └── lgbm_team_b.pkl
 ├── reports/
-│   └── wc2026_group_stage.md         # Full group stage predictions
-│
-└── processed_training_data.csv       # Assembled training dataset
+│   └── wc2026_group_stage.md
+├── visuals/
+│   ├── bracket_results.json
+│   ├── group_stage_results.json
+│   ├── world_cup_2026_groups.png
+│   └── world_cup_2026_bracket.png
+└── processed_training_data.csv
 ```
 
 ---
 
-## Modelling approach
-
-### Elo ratings
-
-Elo is computed sequentially across all 49,405 matches in the dataset. K-factors are variable: K=40 for a team's first 30 matches, dropping to K=20 once established. Tournament weight multipliers scale the effective K — World Cup matches carry 1.5×, qualifiers 1.25×, friendlies 0.5×. Goal difference adds another multiplier on top of that, and penalty shootout winners get a small bonus (10% of the effective K).
-
-For the 2026 simulation, Elo values are lightly compressed toward the mean (a 75/25 blend of raw and neutral Elo) to reduce the model seeing extreme outlier ratings it wasn't trained on.
-
-### Form features
-
-Two layers of form are used:
-
-- **Rolling form** — 5-match rolling averages for goals scored/conceded and win rate, computed strictly from matches before each fixture date (no leakage).
-
-- **Modern form (2020+)** — Quality-weighted EWMA covering only matches from January 2020 onwards. The quality weight is `clamp(opponent_Elo / 1600, 0.5, 2.0)`, so scoring against a 1900-Elo side counts for twice as much as scoring against a 1200-Elo side. Three features come out: EWMA goals scored (quality-adjusted), EWMA goals conceded (raw), and EWMA clean-sheet rate (quality-adjusted). EWMA span = 10.
-
-### Live tournament momentum
-
-The group stage is simulated three rounds at a time. After each matchday, the modern form EWMA is updated based on the predicted results, so Matchday 2 predictions reflect the simulated Matchday 1 outcomes. The same compounding continues through the knockout stage.
-
-### Scoreline generation
-
-Raw model outputs are Poisson expected goals (lambdas). These get translated to integer scorelines using a deterministic rule: if the difference between the two lambdas is less than 0.25, it's called a draw; otherwise the higher lambda team wins. Rounding is enforced to match the win/draw/loss direction.
-
----
-
-## Data sources
-
-- **International results** — international football results database (1872–2026)
-- **World Cup database** — comprehensive historical WC match and squad data
-- **2026 squad profiles** — manually assembled squad quality estimates for all 48 qualified teams
-
----
-
-*Elo ratings computed through June 10 2026. Predictions represent the model's best estimate based on pre-tournament form — not a guarantee that Brazil will actually win (but it wouldn't surprise me).*
+*Generated by `src/generate_visuals.py` — model trained on WC data 1930–2022 with 2020+ quality-weighted modern form features and live tournament momentum compounding; Elo ratings computed through June 10 2026.*

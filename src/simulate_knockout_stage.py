@@ -72,11 +72,15 @@ from simulate_2026_world_cup import (  # noqa: E402
     LiveFormTracker,
     _serialize_group_stage,
     _xg_perf_proxy,
+    elo_3way,
+    _score_from_blend,
+    BLEND_ALPHA,
     FEATURE_COLS,
     DEFAULT_ELO,
     _norm,
     GROUPS,
 )
+from train import poisson_3way  # noqa: E402
 from feature_engineering import (  # noqa: E402
     assign_fan_tier,
     AVAILABILITY_RATE_2026,
@@ -206,12 +210,16 @@ def simulate_match(
     }
 
     X = pd.DataFrame([feat])[FEATURE_COLS]
-    # Deterministic buffer logic: ±0.25 margin decides winner/draw,
-    # then enforce the scoreline — no random Poisson sampling.
     lambda_a = float(np.clip(model_a.predict(X)[0], 0.05, None))
     lambda_b = float(np.clip(model_b.predict(X)[0], 0.05, None))
-    from simulate_2026_world_cup import _score_from_lambdas
-    goals_a, goals_b = _score_from_lambdas(lambda_a, lambda_b)
+
+    # Ensemble blend: p_final = 0.30 * p_lgbm + 0.70 * p_elo
+    lgbm_p  = poisson_3way(lambda_a, lambda_b)
+    elo_p   = elo_3way(elo_a, elo_b)
+    p_win   = (1.0 - BLEND_ALPHA) * lgbm_p[0] + BLEND_ALPHA * elo_p[0]
+    p_draw  = (1.0 - BLEND_ALPHA) * lgbm_p[1] + BLEND_ALPHA * elo_p[1]
+    p_loss  = (1.0 - BLEND_ALPHA) * lgbm_p[2] + BLEND_ALPHA * elo_p[2]
+    goals_a, goals_b = _score_from_blend(lambda_a, lambda_b, p_win, p_draw, p_loss)
 
     went_to_et = False
     if goals_a == goals_b:

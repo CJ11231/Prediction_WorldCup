@@ -33,6 +33,8 @@ import joblib
 import numpy as np
 import pandas as pd
 from lightgbm import LGBMRegressor
+from scipy.stats import poisson
+from sklearn.isotonic import IsotonicRegression
 from sklearn.metrics import mean_squared_error
 
 warnings.filterwarnings("ignore", category=UserWarning)
@@ -88,6 +90,68 @@ TARGET_A = "team_a_score"
 TARGET_B = "team_b_score"
 
 TEST_TOURNAMENT = "WC-2018"
+
+MAX_GOALS = 8   # PMF truncation ceiling; P(goals > 8) ≈ 0 for any realistic lambda
+
+
+# ---------------------------------------------------------------------------
+# Poisson probability matrix + isotonic calibration layer
+# ---------------------------------------------------------------------------
+
+def poisson_3way(lambda_a: float, lambda_b: float) -> tuple[float, float, float]:
+    """
+    P(Win), P(Draw), P(Loss) for team_a via the bivariate Poisson PMF over
+    all (i, j) goal combinations with i, j ≤ MAX_GOALS. Renormalized to sum to 1.
+    """
+    goals  = np.arange(MAX_GOALS + 1)
+    joint  = np.outer(poisson.pmf(goals, lambda_a), poisson.pmf(goals, lambda_b))
+    p_win  = float(np.tril(joint, k=-1).sum())
+    p_draw = float(np.diag(joint).sum())
+    p_loss = float(np.triu(joint, k=1).sum())
+    total  = p_win + p_draw + p_loss
+    return p_win / total, p_draw / total, p_loss / total
+
+
+def fit_calibration_layer(
+    oof_probs: np.ndarray,
+    oof_outcomes: np.ndarray,
+) -> dict[str, IsotonicRegression]:
+    """
+    Fit one IsotonicRegression per class on out-of-fold probability predictions.
+
+    oof_probs    : (N, 3) — [p_win, p_draw, p_loss] from walk-forward CV
+    oof_outcomes : (N, 3) — one-hot true outcomes
+
+    Returns a dict keyed 'win' | 'draw' | 'loss', each an IsotonicRegression
+    fit to map raw predicted probabilities onto empirically calibrated ones.
+    Renormalization to sum-to-1 is handled at inference time by apply_calibration.
+    """
+    calibrators: dict[str, IsotonicRegression] = {}
+    for k, name in enumerate(["win", "draw", "loss"]):
+        ir = IsotonicRegression(out_of_bounds="clip")
+        ir.fit(oof_probs[:, k], oof_outcomes[:, k])
+        calibrators[name] = ir
+    return calibrators
+
+
+def apply_calibration(
+    raw_probs: np.ndarray,
+    calibrators: dict[str, IsotonicRegression],
+) -> np.ndarray:
+    """
+    Apply per-class isotonic calibrators then renormalize rows to sum to 1.
+
+    raw_probs : (N, 3) — uncalibrated [p_win, p_draw, p_loss]
+    Returns   : (N, 3) — calibrated probabilities, each row sums to 1.
+    """
+    cal = np.column_stack([
+        calibrators["win"].predict(raw_probs[:, 0]),
+        calibrators["draw"].predict(raw_probs[:, 1]),
+        calibrators["loss"].predict(raw_probs[:, 2]),
+    ])
+    row_sums = cal.sum(axis=1, keepdims=True)
+    row_sums = np.where(row_sums == 0, 1.0, row_sums)
+    return cal / row_sums
 
 
 # ---------------------------------------------------------------------------
@@ -193,13 +257,20 @@ def train_model(
     return model
 
 
-def walk_forward_cv(df: pd.DataFrame) -> None:
+def walk_forward_cv(
+    df: pd.DataFrame,
+) -> tuple[np.ndarray, np.ndarray]:
     """Walk-forward cross-validation across WC tournaments.
 
     For each test tournament T in CV_TEST_TOURNAMENTS:
       train = all rows with tournament_id chronologically before T
       test  = rows in T
     Reports per-fold and mean metrics.
+
+    Returns:
+        oof_probs    : (N, 3) float array of [p_win, p_draw, p_loss] for every
+                       OOF match — used to fit the isotonic calibration layer.
+        oof_outcomes : (N, 3) float array of one-hot true outcomes.
     """
     # Ordered list of all tournaments in the data
     all_tournaments = (
@@ -209,7 +280,9 @@ def walk_forward_cv(df: pd.DataFrame) -> None:
         .tolist()
     )
 
-    fold_results: list[dict] = []
+    fold_results:     list[dict]       = []
+    oof_probs_list:   list[np.ndarray] = []
+    oof_outcomes_list: list[np.ndarray] = []
 
     print(f"\n{'='*60}")
     print(" Walk-Forward Cross-Validation")
@@ -240,6 +313,18 @@ def walk_forward_cv(df: pd.DataFrame) -> None:
         pred_a = m_a.predict(X_te)
         pred_b = m_b.predict(X_te)
 
+        # Accumulate OOF Poisson probabilities for calibration layer fitting
+        fold_probs = np.array([poisson_3way(la, lb) for la, lb in zip(pred_a, pred_b)])
+        fold_outcomes = np.sign(
+            test_fold[TARGET_A].values.astype(int) - test_fold[TARGET_B].values.astype(int)
+        )
+        fold_y_oh = np.zeros((len(test_fold), 3), dtype=float)
+        fold_y_oh[fold_outcomes == 1,  0] = 1.0
+        fold_y_oh[fold_outcomes == 0,  1] = 1.0
+        fold_y_oh[fold_outcomes == -1, 2] = 1.0
+        oof_probs_list.append(fold_probs)
+        oof_outcomes_list.append(fold_y_oh)
+
         r_a = rmse(test_fold[TARGET_A].values, pred_a)
         r_b = rmse(test_fold[TARGET_B].values, pred_b)
         esa = exact_score_accuracy(
@@ -266,6 +351,8 @@ def walk_forward_cv(df: pd.DataFrame) -> None:
             f"{mean_esa*100:>7.1f}% {mean_oa*100:>9.1f}%"
         )
     print(f"{'='*60}\n")
+
+    return np.vstack(oof_probs_list), np.vstack(oof_outcomes_list)
 
 
 def evaluate(
@@ -339,6 +426,13 @@ def save_models(model_a: LGBMRegressor, model_b: LGBMRegressor) -> None:
     print(f"Saved: {path_b}")
 
 
+def save_calibrators(calibrators: dict) -> None:
+    MODELS_DIR.mkdir(exist_ok=True)
+    path = MODELS_DIR / "prob_calibrators.pkl"
+    joblib.dump(calibrators, path)
+    print(f"Saved: {path}")
+
+
 def print_feature_importance(
     model_a: LGBMRegressor,
     model_b: LGBMRegressor,
@@ -371,8 +465,13 @@ def main() -> None:
     # 2. Honest holdout split (train strictly before WC-2018; Finding 3)
     holdout_train, holdout_test = split_data(df)
 
-    # 3. Walk-forward cross-validation across tournament years (leak-free by design)
-    walk_forward_cv(df)
+    # 3. Walk-forward CV — also collects OOF probabilities for calibration fitting
+    oof_probs, oof_outcomes = walk_forward_cv(df)
+
+    # 3b. Fit isotonic calibration layer on OOF predictions and persist it
+    print("Fitting isotonic calibration layer on walk-forward OOF predictions...")
+    calibrators = fit_calibration_layer(oof_probs, oof_outcomes)
+    print(f"  Calibration layer fitted on {len(oof_probs)} OOF match predictions.\n")
 
     # 4. Honest holdout evaluation — models trained ONLY on pre-2018 tournaments
     print("Training holdout models on pre-2018 tournaments only...")
@@ -393,9 +492,10 @@ def main() -> None:
     # 6. Feature importance (from the deployed models)
     print_feature_importance(model_a, model_b, FEATURE_COLS)
 
-    # 7. Save deployment models
+    # 7. Save deployment models and calibration layer
     print()
     save_models(model_a, model_b)
+    save_calibrators(calibrators)
 
     print("\nDone.")
 
