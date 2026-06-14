@@ -141,6 +141,34 @@ FIFA_VERSION_MAP: dict[int, int] = {
 MODERN_FORM_CUTOFF   = pd.Timestamp("2020-01-01")
 MODERN_FORM_EWM_SPAN = 10   # EWMA span ≈ weighted average of last 10 matches
 
+# ── Historical venue climate stress per World Cup tournament ──────────────────
+# Scale: 0=cool  1=warm-moderate  2=hot-humid  3=extreme heat+humidity
+# Sourced from host-city June–July WBGT / historical temperature records.
+TOURNAMENT_CLIMATE_STRESS: dict[str, int] = {
+    "WC-1930": 1,   # Uruguay, winter
+    "WC-1934": 1,   # Italy, spring
+    "WC-1938": 1,   # France, spring
+    "WC-1950": 1,   # Brazil, June–July (winter; mild in most venues)
+    "WC-1954": 1,   # Switzerland
+    "WC-1958": 1,   # Sweden
+    "WC-1962": 1,   # Chile, autumn
+    "WC-1966": 1,   # England
+    "WC-1970": 2,   # Mexico — summer heat + 2 240 m altitude stress
+    "WC-1974": 1,   # West Germany
+    "WC-1978": 1,   # Argentina, autumn
+    "WC-1982": 1,   # Spain
+    "WC-1986": 2,   # Mexico — repeat summer heat + altitude
+    "WC-1990": 1,   # Italy
+    "WC-1994": 2,   # USA — July heat across Dallas, NY, LA
+    "WC-1998": 1,   # France
+    "WC-2002": 2,   # Korea/Japan — East Asian summer heat + humidity
+    "WC-2006": 1,   # Germany
+    "WC-2010": 1,   # South Africa — austral winter, mild
+    "WC-2014": 2,   # Brazil — tropical venues (Manaus, Recife, Cuiabá)
+    "WC-2018": 1,   # Russia
+    "WC-2022": 3,   # Qatar — extreme ambient heat even in Nov/Dec
+}
+
 # ── Fan Attendance Tier configuration ─────────────────────────────────────────
 # Tier 3: host nation of the specific tournament (absolute home advantage)
 # Tier 2: historical WC winner OR pre-compression Elo ≥ 1850 (elite global draw)
@@ -339,6 +367,40 @@ def get_tournament_weight(tournament_name: str) -> float:
     return 1.0   # default for unrecognised competitions
 
 
+# Match importance weights for the quality-adjusted EWMA form tracker.
+# Qualifiers and "qualification" are checked before "world cup" so they
+# correctly receive 0.60 rather than 1.00.
+_MATCH_IMPORTANCE_RULES: list[tuple[str, float]] = [
+    ("world cup qualifier",  0.60),
+    ("qualification",        0.60),   # catches all continental qualifiers
+    ("world cup",            1.00),   # must follow qualifier checks
+    ("copa america",         0.85),
+    ("africa cup",           0.85),
+    ("african cup",          0.85),
+    ("asian cup",            0.85),
+    ("uefa euro",            0.85),
+    ("gold cup",             0.85),
+    ("confederations cup",   0.85),
+    ("nations league",       0.40),
+    ("friendly",             0.15),
+]
+
+
+def match_importance_weight(tournament_name: str) -> float:
+    """
+    Competitive intensity coefficient for EWMA form scaling.
+
+    Scales goal metrics before the quality-weighted EWMA so that a 0-0
+    friendly draw does not flush competitive form signal. Official WC
+    matches anchor at 1.0; friendlies are heavily penalised at 0.15.
+    """
+    lower = str(tournament_name).lower()
+    for keyword, weight in _MATCH_IMPORTANCE_RULES:
+        if keyword in lower:
+            return weight
+    return 0.60   # unrecognised tournament → treat as qualifier-level
+
+
 def gd_multiplier(gd: int) -> float:
     """
     World Football Elo goal-difference multiplier.
@@ -459,9 +521,9 @@ def compute_modern_form_2020(
 
     # Home-side perspective
     home = (
-        results_df[["date", "team_a", "team_b", "score_a", "score_b"]]
+        results_df[["date", "team_a", "team_b", "score_a", "score_b", "tournament"]]
         .merge(elo_pair, on=["date", "team_a", "team_b"], how="left")
-        [["date", "team_a", "score_a", "score_b", "team_b_elo_pre"]]
+        [["date", "team_a", "score_a", "score_b", "team_b_elo_pre", "tournament"]]
         .rename(columns={
             "team_a": "team", "score_a": "gf",
             "score_b": "ga", "team_b_elo_pre": "opp_elo",
@@ -470,9 +532,9 @@ def compute_modern_form_2020(
 
     # Away-side perspective
     away = (
-        results_df[["date", "team_a", "team_b", "score_a", "score_b"]]
+        results_df[["date", "team_a", "team_b", "score_a", "score_b", "tournament"]]
         .merge(elo_pair, on=["date", "team_a", "team_b"], how="left")
-        [["date", "team_b", "score_b", "score_a", "team_a_elo_pre"]]
+        [["date", "team_b", "score_b", "score_a", "team_a_elo_pre", "tournament"]]
         .rename(columns={
             "team_b": "team", "score_b": "gf",
             "score_a": "ga", "team_a_elo_pre": "opp_elo",
@@ -493,18 +555,30 @@ def compute_modern_form_2020(
         ])
 
     # Quality weight normalised around 1600 Elo baseline
-    recent["opp_elo"]    = recent["opp_elo"].fillna(1500.0)
-    recent["quality_w"]  = (recent["opp_elo"] / 1600.0).clip(0.5, 2.0)
-    recent["gf_w"]       = recent["gf"].astype(float) * recent["quality_w"]
-    recent["cleansheet_w"] = (
-        (recent["ga"].astype(float) == 0).astype(float) * recent["quality_w"]
+    recent["opp_elo"]     = recent["opp_elo"].fillna(1500.0)
+    recent["quality_w"]   = (recent["opp_elo"] / 1600.0).clip(0.5, 2.0)
+
+    # Match importance weight: WC=1.0, continental=0.85, qualifiers=0.60,
+    # nations league=0.40, friendlies=0.15.  Multiplied into each metric so
+    # that a 0-0 friendly does not flush competitive form signal.
+    recent["importance_w"] = recent["tournament"].map(match_importance_weight)
+
+    recent["gf_w"] = (
+        recent["gf"].astype(float) * recent["quality_w"] * recent["importance_w"]
     )
+    recent["cleansheet_w"] = (
+        (recent["ga"].astype(float) == 0).astype(float)
+        * recent["quality_w"] * recent["importance_w"]
+    )
+    # Goals conceded: no quality weighting (conceding to anyone is bad), but
+    # importance-scaled so a 3-0 friendly loss doesn't distort the EWMA.
+    recent["ga_w"] = recent["ga"].astype(float) * recent["importance_w"]
 
     rows: list[dict] = []
     for team, grp in recent.groupby("team", sort=False):
         grp = grp.sort_values("date").reset_index(drop=True)
         ew_s  = grp["gf_w"].ewm(span=MODERN_FORM_EWM_SPAN, adjust=False).mean()
-        ew_c  = grp["ga"].astype(float).ewm(span=MODERN_FORM_EWM_SPAN, adjust=False).mean()
+        ew_c  = grp["ga_w"].ewm(span=MODERN_FORM_EWM_SPAN, adjust=False).mean()
         ew_cs = grp["cleansheet_w"].ewm(span=MODERN_FORM_EWM_SPAN, adjust=False).mean()
         for i in range(len(grp)):
             rows.append({
@@ -1125,6 +1199,112 @@ def add_availability_rate(df: pd.DataFrame) -> pd.DataFrame:
 
 
 # ──────────────────────────────────────────────────────────────────────────────
+# Step 6i — Scheduling Rest Inequality (2020+ only)
+# ──────────────────────────────────────────────────────────────────────────────
+
+def add_rest_days_diff(df: pd.DataFrame, results_df: pd.DataFrame) -> pd.DataFrame:
+    """
+    opponent_rest_days_diff = team_a_rest_days − team_b_rest_days
+
+    rest_days = calendar days since the team's most recent international match
+    strictly before this WC group-stage date (from results.csv).
+
+    A positive value means team_a entered the match more rested; negative means
+    team_b had the scheduling advantage.
+
+    Only computed for 2020+ rows — the signal is most relevant for the modern
+    era where dense fixture schedules and intercontinental travel create real
+    fatigue asymmetry. Pre-2020 rows receive 0 (neutral).
+    """
+    modern_mask = (df["date"] >= MODERN_FORM_CUTOFF).to_numpy()
+    df["opponent_rest_days_diff"] = 0.0
+
+    n_modern = int(modern_mask.sum())
+    if n_modern == 0:
+        print("  Rest days diff: no 2020+ rows — all set to 0.")
+        return df
+
+    # Build complete per-team match-date history (home + away)
+    home_h = (
+        results_df[["date", "team_a"]]
+        .rename(columns={"team_a": "team", "date": "last_date"})
+    )
+    away_h = (
+        results_df[["date", "team_b"]]
+        .rename(columns={"team_b": "team", "date": "last_date"})
+    )
+    hist = (
+        pd.concat([home_h, away_h], ignore_index=True)
+        .drop_duplicates()
+        .sort_values("last_date")          # merge_asof requires globally sorted key
+        .reset_index(drop=True)
+    )
+
+    modern_df = df[modern_mask].reset_index(drop=True)   # 0 … n_modern-1
+
+    # Track sort-order so merge_asof result maps back to the 0-based modern_df
+    modern_sorted = modern_df.copy()
+    modern_sorted["_pos"] = np.arange(n_modern)
+    modern_sorted = modern_sorted.sort_values("date").reset_index(drop=True)
+
+    rest: dict[str, np.ndarray] = {}
+    for side in ["team_a", "team_b"]:
+        q = modern_sorted[["date", side, "_pos"]].rename(columns={side: "team"})
+        m = pd.merge_asof(
+            q, hist,
+            left_on="date", right_on="last_date",
+            by="team",
+            direction="backward",
+            allow_exact_matches=False,   # strictly before match date
+        )
+        days = (m["date"] - m["last_date"]).dt.days.fillna(30.0).clip(0, 90).values
+        arr = np.full(n_modern, 30.0)
+        arr[m["_pos"].values] = days
+        rest[side] = arr
+
+    diff = (rest["team_a"] - rest["team_b"]).clip(-30, 30)
+
+    # Write back: boolean-mask assignment aligns positionally with modern_df order
+    df.loc[modern_mask, "opponent_rest_days_diff"] = diff
+
+    rng = f"[{diff.min():.0f}, {diff.max():.0f}]"
+    print(f"  Rest days diff: {n_modern} modern rows computed  "
+          f"(range {rng} days; pre-2020 rows → 0)")
+    return df
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Step 6j — Venue Climate Stress
+# ──────────────────────────────────────────────────────────────────────────────
+
+def add_venue_climate_stress(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Map each WC tournament to a climate stress index (0–3) based on the host
+    city's historical June–July heat and humidity conditions.
+
+    0 = cool/comfortable  |  1 = warm, manageable  |
+    2 = hot / humid       |  3 = extreme heat + humidity
+
+    The index is constant within a tournament (all group matches share the same
+    general conditions). This gives LightGBM a clean signal to learn how scoring
+    rates compress in extreme heat — Qatar 2022 (WC-2022, score=3) had the lowest
+    average goals per game of any modern WC at 2.6.
+
+    Unknown tournaments default to 1 (moderate). The 2026 row-level values are
+    assigned at inference time by the simulator using the group→city lookup.
+    """
+    df["venue_climate_stress"] = (
+        df["tournament_id"]
+        .map(TOURNAMENT_CLIMATE_STRESS)
+        .fillna(1)
+        .astype(int)
+    )
+    dist = df["venue_climate_stress"].value_counts().sort_index()
+    print(f"  Venue climate stress:  {dict(dist)}  (0=cool … 3=extreme)")
+    return df
+
+
+# ──────────────────────────────────────────────────────────────────────────────
 # Step 7 — Assemble & Save
 # ──────────────────────────────────────────────────────────────────────────────
 
@@ -1171,6 +1351,9 @@ def assemble_and_save(df: pd.DataFrame) -> pd.DataFrame:
         "team_a_availability_rate",    "team_b_availability_rate",
         # Match context
         "penalty_shootout",
+        # Scheduling & environment features
+        "opponent_rest_days_diff",     # team_a_rest_days − team_b_rest_days (0 pre-2020)
+        "venue_climate_stress",        # 0=cool … 3=extreme heat+humidity
         # Targets
         "team_a_score", "team_b_score",
     ]
@@ -1379,6 +1562,14 @@ def main() -> None:
     # Step 6h — Availability rate (structural placeholder)
     print("\n[Step 6h] Adding availability rate columns …")
     df = add_availability_rate(df)
+
+    # Step 6i — Scheduling rest inequality (2020+ only)
+    print("\n[Step 6i] Computing opponent rest days differential …")
+    df = add_rest_days_diff(df, results_df)
+
+    # Step 6j — Venue climate stress (tournament-level lookup)
+    print("\n[Step 6j] Mapping venue climate stress …")
+    df = add_venue_climate_stress(df)
 
     # Step 7 — assemble & save
     print("\n[Step 7] Assembling final dataset …")

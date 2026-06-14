@@ -59,6 +59,7 @@ from feature_engineering import (  # noqa: E402
     ELO_TIER2_THRESHOLD,
     AVAILABILITY_RATE_2026,
 )
+from generate_advanced_lookups import group_climate_stress_2026  # noqa: E402
 from train import poisson_3way  # noqa: E402
 
 TEAMS_FORM_CSV  = ROOT / "International Football Match_Features" / "teams_form.csv"
@@ -110,11 +111,21 @@ FEATURE_COLS = [
     "fan_tier_diff",
     "team_a_xg_perf_proxy",         "team_b_xg_perf_proxy",
     "team_a_availability_rate",     "team_b_availability_rate",
+    "opponent_rest_days_diff",       # team_a_rest − team_b_rest (days)
+    "venue_climate_stress",          # 0=cool … 3=extreme heat+humidity
 ]
 
 DEFAULT_ELO      = 1500.0
 SIM_DATE         = pd.Timestamp("2026-06-15")   # representative group-stage date
 VELOCITY_CUTOFF  = SIM_DATE - pd.Timedelta(days=730)   # ~24 months prior
+
+# 2026 WC group-stage matchday representative dates (used for rest computation)
+WC_2026_START   = pd.Timestamp("2026-06-12")
+_MATCHDAY_DATES = {
+    1: pd.Timestamp("2026-06-14"),   # MD1 representative date
+    2: pd.Timestamp("2026-06-20"),   # MD2 representative date
+    3: pd.Timestamp("2026-06-26"),   # MD3 representative date
+}
 
 # Ensemble blend weight — CV-validated via src/blend_ensemble.py (α sweep).
 # p_final = (1 − BLEND_ALPHA) * p_lgbm + BLEND_ALPHA * p_elo
@@ -264,7 +275,43 @@ def build_elo_velocity_lookup(current_elo: dict[str, float]) -> dict[str, float]
 
 
 # ---------------------------------------------------------------------------
-# Step 1 — Build current Elo ratings
+# Step 1 — Pre-tournament rest lookup
+# ---------------------------------------------------------------------------
+
+def build_pre_tournament_rest_lookup() -> dict[str, pd.Timestamp]:
+    """
+    For every team, find the date of their most recent international match
+    BEFORE WC_2026_START (June 12 2026) from results.csv.
+
+    Used to seed the rest-days tracker so that MD1 opponent_rest_days_diff
+    reflects each team's actual pre-tournament scheduling.
+
+    Returns {canonical_team_name: last_match_date}.
+    """
+    print(f"Computing pre-tournament rest (last match before {WC_2026_START.date()}) …")
+    former_names_df = load_former_names(FORMER_NAMES_CSV)
+    results_df = load_results(former_names_df)
+    pre = results_df[results_df["date"] < WC_2026_START]
+
+    home = pre[["date", "team_a"]].rename(columns={"team_a": "team"})
+    away = pre[["date", "team_b"]].rename(columns={"team_b": "team"})
+    all_matches = pd.concat([home, away], ignore_index=True)
+
+    last_dates: dict[str, pd.Timestamp] = (
+        all_matches.sort_values("date")
+        .groupby("team")["date"]
+        .last()
+        .to_dict()
+    )
+
+    qualified = {_norm(t) for members in GROUPS.values() for t in members}
+    found = sum(1 for t in qualified if t in last_dates)
+    print(f"  Pre-tournament rest lookup: {found}/{len(qualified)} qualified teams found")
+    return last_dates
+
+
+# ---------------------------------------------------------------------------
+# Step 1b — Build current Elo ratings
 # ---------------------------------------------------------------------------
 
 def build_current_elo() -> dict[str, float]:
@@ -547,6 +594,7 @@ def build_fixtures(
     squad_lookup: dict[str, dict] | None = None,
     elo_velocity: dict[str, float] | None = None,
     fan_tier_lookup: dict[str, int] | None = None,
+    rest_lookup: dict[str, pd.Timestamp] | None = None,
 ) -> pd.DataFrame:
     """
     Generate one row per fixture for all 72 group-stage matches.
@@ -556,9 +604,11 @@ def build_fixtures(
     elo_velocity: {team → 24-month Elo velocity}
     fan_tier_lookup: {canonical_team → tier int (1/2/3)}
     """
-    sq  = squad_lookup or {}
-    vel = elo_velocity or {}
-    ft  = fan_tier_lookup or {}
+    sq   = squad_lookup or {}
+    vel  = elo_velocity or {}
+    ft   = fan_tier_lookup or {}
+    rest = rest_lookup or {}
+    md1_date = _MATCHDAY_DATES[1]
     rows: list[dict] = []
     for group_id, members in GROUPS.items():
         # Round-robin: every pair plays once
@@ -659,6 +709,10 @@ def build_fixtures(
                 "team_b_availability_rate": AVAILABILITY_RATE_2026.get(tb, 1.0),
                 # Match context
                 "penalty_shootout": 0,
+                # Scheduling rest inequality (pre-tournament rest only in batch mode)
+                "opponent_rest_days_diff": _rest_diff(ta, tb, md1_date, rest),
+                # Venue climate stress (group→city→stress)
+                "venue_climate_stress": group_climate_stress_2026(group_id),
             })
     return pd.DataFrame(rows)
 
@@ -756,6 +810,33 @@ def _score_from_lambdas(lambda_a: float, lambda_b: float) -> tuple[int, int]:
 
 
 # ---------------------------------------------------------------------------
+# Rest-days helper (used by both group stage and knockout stage)
+# ---------------------------------------------------------------------------
+
+def _rest_diff(
+    ta: str,
+    tb: str,
+    match_date: pd.Timestamp,
+    last_match_date: dict[str, pd.Timestamp],
+    default_days: int = 21,
+) -> float:
+    """
+    opponent_rest_days_diff = team_a_rest_days − team_b_rest_days.
+
+    rest_days_X = (match_date − last_match_date[X]).days
+    Falls back to default_days (21) when no prior match is recorded.
+    Clipped to [−30, 30] to suppress extreme outliers.
+    """
+    def _days(team: str) -> float:
+        last = last_match_date.get(team)
+        if last is None:
+            return float(default_days)
+        return float((match_date - last).days)
+
+    return float(np.clip(_days(ta) - _days(tb), -30, 30))
+
+
+# ---------------------------------------------------------------------------
 # Step 3b — Live group-stage simulation (matchday-by-matchday)
 # ---------------------------------------------------------------------------
 
@@ -768,6 +849,7 @@ def simulate_group_stage_live(
     squad_lookup: dict[str, dict] | None = None,
     elo_velocity: dict[str, float] | None = None,
     fan_tier_lookup: dict[str, int] | None = None,
+    rest_lookup: dict[str, pd.Timestamp] | None = None,
 ) -> pd.DataFrame:
     """
     Simulate the group stage matchday-by-matchday.
@@ -785,7 +867,11 @@ def simulate_group_stage_live(
     ft  = fan_tier_lookup or {}
     all_batches: list[pd.DataFrame] = []
 
+    # Seed the last-match-date tracker from pre-tournament results
+    last_match_date: dict[str, pd.Timestamp] = dict(rest_lookup or {})
+
     for md_idx, md_pairs in enumerate(MATCHDAY_SCHEDULE, start=1):
+        md_date = _MATCHDAY_DATES.get(md_idx, SIM_DATE)
         md_rows: list[dict] = []
 
         for group_id, members in GROUPS.items():
@@ -887,6 +973,10 @@ def simulate_group_stage_live(
                     "team_a_availability_rate": AVAILABILITY_RATE_2026.get(ta, 1.0),
                     "team_b_availability_rate": AVAILABILITY_RATE_2026.get(tb, 1.0),
                     "penalty_shootout": 0,
+                    # Scheduling rest inequality
+                    "opponent_rest_days_diff": _rest_diff(ta, tb, md_date, last_match_date),
+                    # Venue climate stress (group→city→stress lookup)
+                    "venue_climate_stress": group_climate_stress_2026(group_id),
                 })
 
         md_df = pd.DataFrame(md_rows)
@@ -914,13 +1004,15 @@ def simulate_group_stage_live(
         md_df["pred_a"] = [int(s[0]) for s in scores]
         md_df["pred_b"] = [int(s[1]) for s in scores]
 
-        # Update live form for all teams (all MD matches happened simultaneously)
+        # Update live form and last-match-date tracker for all teams
         for _, r in md_df.iterrows():
             live_form.update(r["team_a_canon"], int(r["pred_a"]), int(r["pred_b"]), r["team_b_canon"])
             live_form.update(r["team_b_canon"], int(r["pred_b"]), int(r["pred_a"]), r["team_a_canon"])
+            last_match_date[r["team_a_canon"]] = md_date
+            last_match_date[r["team_b_canon"]] = md_date
 
         all_batches.append(md_df)
-        print(f"  Matchday {md_idx}: {len(md_df)} matches simulated → live form updated.")
+        print(f"  Matchday {md_idx}: {len(md_df)} matches simulated → live form + rest tracker updated.")
 
     return pd.concat(all_batches, ignore_index=True)
 
@@ -1348,16 +1440,19 @@ def main() -> None:
     print("Loading 2026 squad features …")
     squad_lookup = build_squad_lookup()
 
-    # 2d. Load Poisson models (needed for live simulation)
+    # 2d. Pre-tournament rest lookup (for opponent_rest_days_diff at MD1)
+    rest_lookup = build_pre_tournament_rest_lookup()
+
+    # 2e. Load Poisson models (needed for live simulation)
     print("Loading Poisson models …")
     model_a = joblib.load(MODELS_DIR / "lgbm_team_a.pkl")
     model_b = joblib.load(MODELS_DIR / "lgbm_team_b.pkl")
 
-    # 2e. Initialise live form tracker from pre-tournament state.
+    # 2f. Initialise live form tracker from pre-tournament state.
     #     Uses RAW Elo for opponent-quality weighting (matches training's modern form).
     live_form = LiveFormTracker(modern_form_lookup, current_elo_raw)
 
-    # 2f. Build fan tier lookup using RAW Elo (pre-compression) for threshold check.
+    # 2g. Build fan tier lookup using RAW Elo (pre-compression) for threshold check.
     print("Building fan tier lookup for 2026 qualified teams …")
     fan_tier_lookup: dict[str, int] = {
         _norm(t): assign_fan_tier(_norm(t), "WC-2026", current_elo_raw.get(_norm(t), DEFAULT_ELO))
@@ -1376,6 +1471,7 @@ def main() -> None:
         squad_lookup=squad_lookup,
         elo_velocity=elo_velocity,
         fan_tier_lookup=fan_tier_lookup,
+        rest_lookup=rest_lookup,
     )
 
     # 4. Standings

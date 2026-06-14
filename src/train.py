@@ -84,6 +84,9 @@ FEATURE_COLS = [
     # Availability rate (1.0 for all historical rows; adjustable at 2026 inference)
     "team_a_availability_rate",
     "team_b_availability_rate",
+    # Scheduling & environment features
+    "opponent_rest_days_diff",   # team_a_rest_days − team_b_rest_days (0 pre-2020)
+    "venue_climate_stress",      # 0=cool … 3=extreme heat+humidity
 ]
 
 TARGET_A = "team_a_score"

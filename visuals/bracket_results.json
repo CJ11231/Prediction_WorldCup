@@ -4,10 +4,10 @@
       "team_a": "Brazil",
       "team_b": "Japan",
       "goals_a": 1,
-      "goals_b": 0,
-      "winner": "Brazil",
+      "goals_b": 2,
+      "winner": "Japan",
       "went_to_et": false,
-      "score_display": "1\u20130",
+      "score_display": "1\u20132",
       "round": "Round of 32",
       "match_no": 1
     },
@@ -25,11 +25,11 @@
     {
       "team_a": "Spain",
       "team_b": "Algeria",
-      "goals_a": 3,
+      "goals_a": 2,
       "goals_b": 0,
       "winner": "Spain",
       "went_to_et": false,
-      "score_display": "3\u20130",
+      "score_display": "2\u20130",
       "round": "Round of 32",
       "match_no": 3
     },
@@ -57,21 +57,21 @@
     },
     {
       "team_a": "Ecuador",
-      "team_b": "Norway",
-      "goals_a": 1,
-      "goals_b": 0,
+      "team_b": "Senegal",
+      "goals_a": 2,
+      "goals_b": 1,
       "winner": "Ecuador",
       "went_to_et": false,
-      "score_display": "1\u20130",
+      "score_display": "2\u20131",
       "round": "Round of 32",
       "match_no": 6
     },
     {
-      "team_a": "Colombia",
+      "team_a": "Portugal",
       "team_b": "Croatia",
       "goals_a": 1,
       "goals_b": 0,
-      "winner": "Colombia",
+      "winner": "Portugal",
       "went_to_et": false,
       "score_display": "1\u20130",
       "round": "Round of 32",
@@ -91,17 +91,17 @@
     {
       "team_a": "Germany",
       "team_b": "Czechia",
-      "goals_a": 2,
+      "goals_a": 1,
       "goals_b": 0,
       "winner": "Germany",
       "went_to_et": false,
-      "score_display": "2\u20130",
+      "score_display": "1\u20130",
       "round": "Round of 32",
       "match_no": 9
     },
     {
       "team_a": "France",
-      "team_b": "Scotland",
+      "team_b": "T\u00fcrkiye",
       "goals_a": 2,
       "goals_b": 1,
       "winner": "France",
@@ -112,7 +112,7 @@
     },
     {
       "team_a": "South Korea",
-      "team_b": "Tunisia",
+      "team_b": "Scotland",
       "goals_a": 1,
       "goals_b": 0,
       "winner": "South Korea",
@@ -134,7 +134,7 @@
     },
     {
       "team_a": "Belgium",
-      "team_b": "Austria",
+      "team_b": "Norway",
       "goals_a": 1,
       "goals_b": 0,
       "winner": "Belgium",
@@ -145,12 +145,12 @@
     },
     {
       "team_a": "Australia",
-      "team_b": "Bosnia & Herzegovina",
-      "goals_a": 3,
+      "team_b": "Tunisia",
+      "goals_a": 1,
       "goals_b": 0,
       "winner": "Australia",
       "went_to_et": false,
-      "score_display": "3\u20130",
+      "score_display": "1\u20130",
       "round": "Round of 32",
       "match_no": 14
     },
@@ -166,11 +166,11 @@
       "match_no": 15
     },
     {
-      "team_a": "Portugal",
-      "team_b": "T\u00fcrkiye",
+      "team_a": "Colombia",
+      "team_b": "Panama",
       "goals_a": 1,
       "goals_b": 0,
-      "winner": "Portugal",
+      "winner": "Colombia",
       "went_to_et": false,
       "score_display": "1\u20130",
       "round": "Round of 32",
@@ -179,13 +179,13 @@
   ],
   "round_of_16": [
     {
-      "team_a": "Brazil",
+      "team_a": "Japan",
       "team_b": "Netherlands",
-      "goals_a": 2,
+      "goals_a": 0,
       "goals_b": 1,
-      "winner": "Brazil",
+      "winner": "Netherlands",
       "went_to_et": false,
-      "score_display": "2\u20131",
+      "score_display": "0\u20131",
       "round": "Round of 16",
       "match_no": 1
     },
@@ -203,20 +203,20 @@
     {
       "team_a": "Mexico",
       "team_b": "Ecuador",
-      "goals_a": 0,
-      "goals_b": 1,
+      "goals_a": 1,
+      "goals_b": 2,
       "winner": "Ecuador",
       "went_to_et": false,
-      "score_display": "0\u20131",
+      "score_display": "1\u20132",
       "round": "Round of 16",
       "match_no": 3
     },
     {
-      "team_a": "Colombia",
+      "team_a": "Portugal",
       "team_b": "Iran",
       "goals_a": 1,
       "goals_b": 0,
-      "winner": "Colombia",
+      "winner": "Portugal",
       "went_to_et": false,
       "score_display": "1\u20130",
       "round": "Round of 16",
@@ -236,11 +236,11 @@
     {
       "team_a": "South Korea",
       "team_b": "England",
-      "goals_a": 1,
-      "goals_b": 2,
+      "goals_a": 0,
+      "goals_b": 1,
       "winner": "England",
       "went_to_et": false,
-      "score_display": "1\u20132",
+      "score_display": "0\u20131",
       "round": "Round of 16",
       "match_no": 6
     },
@@ -257,10 +257,10 @@
     },
     {
       "team_a": "Switzerland",
-      "team_b": "Portugal",
+      "team_b": "Colombia",
       "goals_a": 0,
       "goals_b": 1,
-      "winner": "Portugal",
+      "winner": "Colombia",
       "went_to_et": false,
       "score_display": "0\u20131",
       "round": "Round of 16",
@@ -269,7 +269,7 @@
   ],
   "quarterfinals": [
     {
-      "team_a": "Brazil",
+      "team_a": "Netherlands",
       "team_b": "Spain",
       "goals_a": 0,
       "goals_b": 1,
@@ -281,10 +281,10 @@
     },
     {
       "team_a": "Ecuador",
-      "team_b": "Colombia",
+      "team_b": "Portugal",
       "goals_a": 0,
       "goals_b": 1,
-      "winner": "Colombia",
+      "winner": "Portugal",
       "went_to_et": false,
       "score_display": "0\u20131",
       "round": "Quarterfinals",
@@ -303,7 +303,7 @@
     },
     {
       "team_a": "Belgium",
-      "team_b": "Portugal",
+      "team_b": "Colombia",
       "goals_a": 1,
       "goals_b": 0,
       "winner": "Belgium",
@@ -316,7 +316,7 @@
   "semifinals": [
     {
       "team_a": "Spain",
-      "team_b": "Colombia",
+      "team_b": "Portugal",
       "goals_a": 2,
       "goals_b": 0,
       "winner": "Spain",
@@ -339,11 +339,11 @@
   ],
   "third_place_playoff": [
     {
-      "team_a": "Colombia",
+      "team_a": "Portugal",
       "team_b": "Belgium",
       "goals_a": 1,
       "goals_b": 0,
-      "winner": "Colombia",
+      "winner": "Portugal",
       "went_to_et": false,
       "score_display": "1\u20130",
       "round": "Third-Place Playoff",
@@ -365,5 +365,5 @@
   ],
   "champion": "Spain",
   "runner_up": "France",
-  "third_place": "Colombia"
+  "third_place": "Portugal"
 }

@@ -69,9 +69,11 @@ from simulate_2026_world_cup import (  # noqa: E402
     rank_third_place,
     build_round_of_32,
     simulate_group_stage_live,
+    build_pre_tournament_rest_lookup,
     LiveFormTracker,
     _serialize_group_stage,
     _xg_perf_proxy,
+    _rest_diff,
     elo_3way,
     _score_from_blend,
     BLEND_ALPHA,
@@ -79,6 +81,7 @@ from simulate_2026_world_cup import (  # noqa: E402
     DEFAULT_ELO,
     _norm,
     GROUPS,
+    _MATCHDAY_DATES,
 )
 from train import poisson_3way  # noqa: E402
 from feature_engineering import (  # noqa: E402
@@ -207,6 +210,10 @@ def simulate_match(
         "team_a_availability_rate": AVAILABILITY_RATE_2026.get(ta, 1.0),
         "team_b_availability_rate": AVAILABILITY_RATE_2026.get(tb, 1.0),
         "penalty_shootout": 0,
+        # Scheduling rest inequality — both teams have same inter-round rest in KO
+        "opponent_rest_days_diff": 0.0,
+        # Venue climate stress — neutral placeholder (venue unknown for KO rounds)
+        "venue_climate_stress": 1,
     }
 
     X = pd.DataFrame([feat])[FEATURE_COLS]
@@ -329,12 +336,14 @@ def main() -> None:
         for t in members
     }
 
+    rest_lookup  = build_pre_tournament_rest_lookup()
     live_form    = LiveFormTracker(modern_form_lookup, current_elo_raw)   # raw opp weighting
     fixtures     = simulate_group_stage_live(
         current_elo, form_lookup, live_form, model_a, model_b,
         squad_lookup=squad_lookup,
         elo_velocity=elo_velocity,
         fan_tier_lookup=fan_tier_lookup,
+        rest_lookup=rest_lookup,
     )
     standings    = compute_standings(fixtures)
     third_place  = rank_third_place(standings)

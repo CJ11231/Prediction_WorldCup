@@ -185,8 +185,8 @@
         {
           "team_a": "Brazil",
           "team_b": "Morocco",
-          "pred_a": 1,
-          "pred_b": 0
+          "pred_a": 2,
+          "pred_b": 1
         },
         {
           "team_a": "Haiti",
@@ -215,8 +215,8 @@
         {
           "team_a": "Morocco",
           "team_b": "Haiti",
-          "pred_a": 2,
-          "pred_b": 1
+          "pred_a": 1,
+          "pred_b": 0
         }
       ],
       "standings": [
@@ -227,8 +227,8 @@
           "W": 3,
           "D": 0,
           "L": 0,
-          "GF": 5,
-          "GA": 2,
+          "GF": 6,
+          "GA": 3,
           "GD": 3,
           "Pts": 9
         },
@@ -263,8 +263,8 @@
           "W": 0,
           "D": 0,
           "L": 3,
-          "GF": 2,
-          "GA": 5,
+          "GF": 1,
+          "GA": 4,
           "GD": -3,
           "Pts": 0
         }
@@ -293,14 +293,14 @@
         {
           "team_a": "Paraguay",
           "team_b": "T\u00fcrkiye",
-          "pred_a": 1,
-          "pred_b": 2
+          "pred_a": 0,
+          "pred_b": 1
         },
         {
           "team_a": "USA",
           "team_b": "T\u00fcrkiye",
-          "pred_a": 1,
-          "pred_b": 0
+          "pred_a": 2,
+          "pred_b": 1
         },
         {
           "team_a": "Paraguay",
@@ -329,8 +329,8 @@
           "W": 2,
           "D": 0,
           "L": 1,
-          "GF": 2,
-          "GA": 1,
+          "GF": 3,
+          "GA": 2,
           "GD": 1,
           "Pts": 6
         },
@@ -353,8 +353,8 @@
           "W": 0,
           "D": 0,
           "L": 3,
-          "GF": 1,
-          "GA": 4,
+          "GF": 0,
+          "GA": 3,
           "GD": -3,
           "Pts": 0
         }
@@ -366,7 +366,7 @@
           "team_a": "Germany",
           "team_b": "Cura\u00e7ao",
           "pred_a": 2,
-          "pred_b": 0
+          "pred_b": 1
         },
         {
           "team_a": "Ivory Coast",
@@ -408,8 +408,8 @@
           "D": 0,
           "L": 0,
           "GF": 5,
-          "GA": 0,
-          "GD": 5,
+          "GA": 1,
+          "GD": 4,
           "Pts": 9
         },
         {
@@ -443,9 +443,9 @@
           "W": 0,
           "D": 0,
           "L": 3,
-          "GF": 1,
+          "GF": 2,
           "GA": 5,
-          "GD": -4,
+          "GD": -3,
           "Pts": 0
         }
       ]
@@ -575,8 +575,8 @@
         {
           "team_a": "Egypt",
           "team_b": "Iran",
-          "pred_a": 1,
-          "pred_b": 2
+          "pred_a": 0,
+          "pred_b": 1
         }
       ],
       "standings": [
@@ -599,8 +599,8 @@
           "W": 2,
           "D": 0,
           "L": 1,
-          "GF": 3,
-          "GA": 2,
+          "GF": 2,
+          "GA": 1,
           "GD": 1,
           "Pts": 6
         },
@@ -623,8 +623,8 @@
           "W": 0,
           "D": 0,
           "L": 3,
-          "GF": 1,
-          "GA": 4,
+          "GF": 0,
+          "GA": 3,
           "GD": -3,
           "Pts": 0
         }
@@ -635,38 +635,38 @@
         {
           "team_a": "Spain",
           "team_b": "Cabo Verde",
-          "pred_a": 3,
+          "pred_a": 2,
           "pred_b": 0
         },
         {
           "team_a": "Saudi Arabia",
           "team_b": "Uruguay",
-          "pred_a": 1,
+          "pred_a": 0,
           "pred_b": 2
         },
         {
           "team_a": "Spain",
           "team_b": "Saudi Arabia",
-          "pred_a": 3,
-          "pred_b": 0
-        },
-        {
-          "team_a": "Cabo Verde",
-          "team_b": "Uruguay",
-          "pred_a": 1,
-          "pred_b": 2
-        },
-        {
-          "team_a": "Spain",
-          "team_b": "Uruguay",
           "pred_a": 2,
           "pred_b": 0
         },
         {
           "team_a": "Cabo Verde",
-          "team_b": "Saudi Arabia",
+          "team_b": "Uruguay",
           "pred_a": 0,
           "pred_b": 1
+        },
+        {
+          "team_a": "Spain",
+          "team_b": "Uruguay",
+          "pred_a": 1,
+          "pred_b": 0
+        },
+        {
+          "team_a": "Cabo Verde",
+          "team_b": "Saudi Arabia",
+          "pred_a": 1,
+          "pred_b": 2
         }
       ],
       "standings": [
@@ -677,9 +677,9 @@
           "W": 3,
           "D": 0,
           "L": 0,
-          "GF": 8,
+          "GF": 5,
           "GA": 0,
-          "GD": 8,
+          "GD": 5,
           "Pts": 9
         },
         {
@@ -689,9 +689,9 @@
           "W": 2,
           "D": 0,
           "L": 1,
-          "GF": 4,
-          "GA": 4,
-          "GD": 0,
+          "GF": 3,
+          "GA": 1,
+          "GD": 2,
           "Pts": 6
         },
         {
@@ -714,8 +714,8 @@
           "D": 0,
           "L": 3,
           "GF": 1,
-          "GA": 6,
-          "GD": -5,
+          "GA": 5,
+          "GD": -4,
           "Pts": 0
         }
       ]
@@ -743,14 +743,14 @@
         {
           "team_a": "Senegal",
           "team_b": "Norway",
-          "pred_a": 0,
-          "pred_b": 1
+          "pred_a": 1,
+          "pred_b": 0
         },
         {
           "team_a": "France",
           "team_b": "Norway",
-          "pred_a": 2,
-          "pred_b": 1
+          "pred_a": 1,
+          "pred_b": 0
         },
         {
           "team_a": "Senegal",
@@ -767,33 +767,33 @@
           "W": 3,
           "D": 0,
           "L": 0,
-          "GF": 6,
-          "GA": 2,
+          "GF": 5,
+          "GA": 1,
           "GD": 4,
           "Pts": 9
         },
         {
           "pos": 2,
-          "team": "Norway",
+          "team": "Senegal",
           "P": 3,
           "W": 2,
           "D": 0,
           "L": 1,
-          "GF": 4,
-          "GA": 3,
-          "GD": 1,
+          "GF": 2,
+          "GA": 2,
+          "GD": 0,
           "Pts": 6
         },
         {
           "pos": 3,
-          "team": "Senegal",
+          "team": "Norway",
           "P": 3,
           "W": 1,
           "D": 0,
           "L": 2,
-          "GF": 1,
+          "GF": 2,
           "GA": 3,
-          "GD": -2,
+          "GD": -1,
           "Pts": 3
         },
         {
@@ -815,8 +815,8 @@
         {
           "team_a": "Argentina",
           "team_b": "Algeria",
-          "pred_a": 1,
-          "pred_b": 0
+          "pred_a": 2,
+          "pred_b": 1
         },
         {
           "team_a": "Austria",
@@ -827,7 +827,7 @@
         {
           "team_a": "Argentina",
           "team_b": "Austria",
-          "pred_a": 1,
+          "pred_a": 2,
           "pred_b": 0
         },
         {
@@ -857,9 +857,9 @@
           "W": 3,
           "D": 0,
           "L": 0,
-          "GF": 3,
-          "GA": 0,
-          "GD": 3,
+          "GF": 5,
+          "GA": 1,
+          "GD": 4,
           "Pts": 9
         },
         {
@@ -869,8 +869,8 @@
           "W": 2,
           "D": 0,
           "L": 1,
-          "GF": 2,
-          "GA": 1,
+          "GF": 3,
+          "GA": 2,
           "GD": 1,
           "Pts": 6
         },
@@ -882,8 +882,8 @@
           "D": 0,
           "L": 2,
           "GF": 1,
-          "GA": 2,
-          "GD": -1,
+          "GA": 3,
+          "GD": -2,
           "Pts": 3
         },
         {
@@ -929,38 +929,38 @@
         {
           "team_a": "Portugal",
           "team_b": "Colombia",
-          "pred_a": 1,
-          "pred_b": 0
+          "pred_a": 0,
+          "pred_b": 1
         },
         {
           "team_a": "DR Congo",
           "team_b": "Uzbekistan",
           "pred_a": 1,
-          "pred_b": 2
+          "pred_b": 3
         }
       ],
       "standings": [
         {
           "pos": 1,
-          "team": "Portugal",
+          "team": "Colombia",
           "P": 3,
           "W": 3,
           "D": 0,
           "L": 0,
-          "GF": 3,
-          "GA": 0,
+          "GF": 5,
+          "GA": 2,
           "GD": 3,
           "Pts": 9
         },
         {
           "pos": 2,
-          "team": "Colombia",
+          "team": "Portugal",
           "P": 3,
           "W": 2,
           "D": 0,
           "L": 1,
-          "GF": 4,
-          "GA": 3,
+          "GF": 2,
+          "GA": 1,
           "GD": 1,
           "Pts": 6
         },
@@ -971,9 +971,9 @@
           "W": 1,
           "D": 0,
           "L": 2,
-          "GF": 3,
+          "GF": 4,
           "GA": 4,
-          "GD": -1,
+          "GD": 0,
           "Pts": 3
         },
         {
@@ -984,8 +984,8 @@
           "D": 0,
           "L": 3,
           "GF": 2,
-          "GA": 5,
-          "GD": -3,
+          "GA": 6,
+          "GD": -4,
           "Pts": 0
         }
       ]
@@ -1007,7 +1007,7 @@
         {
           "team_a": "England",
           "team_b": "Ghana",
-          "pred_a": 3,
+          "pred_a": 2,
           "pred_b": 1
         },
         {
@@ -1019,7 +1019,7 @@
         {
           "team_a": "England",
           "team_b": "Panama",
-          "pred_a": 2,
+          "pred_a": 1,
           "pred_b": 0
         },
         {
@@ -1037,9 +1037,9 @@
           "W": 3,
           "D": 0,
           "L": 0,
-          "GF": 7,
+          "GF": 5,
           "GA": 1,
-          "GD": 6,
+          "GD": 4,
           "Pts": 9
         },
         {
@@ -1062,8 +1062,8 @@
           "D": 0,
           "L": 2,
           "GF": 1,
-          "GA": 3,
-          "GD": -2,
+          "GA": 2,
+          "GD": -1,
           "Pts": 3
         },
         {
@@ -1074,8 +1074,8 @@
           "D": 0,
           "L": 3,
           "GF": 2,
-          "GA": 6,
-          "GD": -4,
+          "GA": 5,
+          "GD": -3,
           "Pts": 0
         }
       ]
@@ -1083,12 +1083,12 @@
   },
   "qualifying_thirds": [
     "A",
-    "B",
     "C",
     "D",
     "F",
     "G",
-    "J",
-    "K"
+    "I",
+    "K",
+    "L"
   ]
 }
